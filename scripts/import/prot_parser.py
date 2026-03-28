@@ -43,10 +43,12 @@ class ProtParser:
     # --- Era 2: Snabbprotokoll (1993/94–2001/02) ---
 
     _PATTERN_FOR = re.compile(
-        r"^\s*(\d+)\s+f[öo]r\s+(utskottet|res(?:ervationen)?\.?\s*\d*(?:\s*\([^)]+\))?|men\..*?)$",
+        r"^\s*(\d+)\s+f[öo]r\s+(utskottet|res(?:ervationen)?\.?\s*\d*(?:\s*\([^)]+\))?|men\..*?)\s*$",
         re.IGNORECASE | re.MULTILINE,
     )
     _PATTERN_PARTI = re.compile(r"\(([^)]+)\)")
+    _PATTERN_AVSTAR = re.compile(r"^\s*(\d+)\s+avst[oå]d\s*$", re.IGNORECASE | re.MULTILINE)
+    _PATTERN_FRANV = re.compile(r"^\s*(\d+)\s+fr[åa]nvarande\s*$", re.IGNORECASE | re.MULTILINE)
 
     @staticmethod
     def rm_to_year(rm: str) -> int:
@@ -98,6 +100,7 @@ class ProtParser:
         """Era 1993/94–2001/02: Structured snabbprotokoll blocks."""
         if not text:
             return None
+        text = text.replace('\r\n', '\n').replace('\r', '\n')   # normalise CRLF
 
         # Prefer the Huvudvotering block if present
         huvudblock_match = re.search(
@@ -121,18 +124,26 @@ class ProtParser:
             else:
                 # reservation or men. → nej side
                 nej += count
-                # Extract parties from parentheses
-                pm = self._PATTERN_PARTI.search(label)
-                if pm:
+                # Extract parties from all parenthetical groups in label
+                for pm in self._PATTERN_PARTI.finditer(label):
                     for parti in pm.group(1).split(","):
-                        partier[parti.strip().lower()] = "nej"
+                        cleaned = parti.strip().lower()
+                        if cleaned:
+                            partier[cleaned] = "nej"
 
-        if ja == 0 and nej == 0:
+        avstar_m = self._PATTERN_AVSTAR.search(search_text)
+        avstar = int(avstar_m.group(1)) if avstar_m else None
+        franv_m = self._PATTERN_FRANV.search(search_text)
+        franvarande = int(franv_m.group(1)) if franv_m else None
+
+        if ja == 0 or nej == 0:
             return None
 
         return VoteringResult(
             ja=ja,
             nej=nej,
+            avstar=avstar,
+            franvarande=franvarande,
             partier=partier,
             metod="omröstning",
         )

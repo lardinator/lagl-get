@@ -162,3 +162,31 @@ class TestParseSnabb:
         assert "m" in result.partier
         assert "kd" in result.partier
         assert "fp" in result.partier
+
+    def test_crlf_line_endings(self):
+        text = "268 för utskottet\r\n20 för res. 1\r\n1 avstod\r\n"
+        result = self.parser._parse_snabb(text)
+        assert result is not None
+        assert result.ja == 268
+        assert result.nej == 20
+
+    def test_trailing_spaces_on_vote_lines(self):
+        text = "268 för utskottet   \n20 för res. 1   \n"
+        result = self.parser._parse_snabb(text)
+        assert result is not None
+        assert result.ja == 268
+
+    def test_avstar_and_franvarande_populated(self):
+        text = "268 för utskottet\n20 för res. 1\n1 avstod\n60 frånvarande\n"
+        result = self.parser._parse_snabb(text)
+        assert result.avstar == 1
+        assert result.franvarande == 60
+
+    def test_only_reservations_no_utskottet_returns_none(self):
+        # Guard: nej > 0 but ja == 0 → None
+        text = "50 för res. 1 (m)\n30 för res. 2 (kd)\n"
+        result = self.parser._parse_snabb(text)
+        assert result is None
+
+    def test_none_input_returns_none(self):
+        assert self.parser._parse_snabb(None) is None
