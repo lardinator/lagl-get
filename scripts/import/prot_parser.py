@@ -152,6 +152,8 @@ class ProtParser:
 
     # --- Era 3: HTML votering documents (2002/03+) ---
 
+    _ROST_NORM: dict[str, str] = {"avstar": "avstår", "franvarande": "frånvarande"}
+
     def _parse_html(self, html: str) -> "VoteringResult | None":
         """Era 2002/03+: HTML table with one row per member."""
         if not html:
@@ -178,6 +180,8 @@ class ProtParser:
                 continue
             parti = cells[1].get_text(strip=True).lower()
             rost = cells[5].get_text(strip=True).lower()
+            # Normalise ASCII fallbacks to canonical UTF-8 form
+            rost = self._ROST_NORM.get(rost, rost)
 
             if rost == "ja":
                 ja += 1

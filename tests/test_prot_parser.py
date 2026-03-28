@@ -238,3 +238,16 @@ class TestParseHtml:
     def test_no_table_returns_none(self):
         result = self.parser._parse_html("<html><body>Ingen votering</body></html>")
         assert result is None
+
+    def test_ascii_vote_spellings_counted_in_party_tally(self):
+        # Verify ASCII vote forms ("avstar", "franvarande") are normalised
+        html = """<html><body><table>
+        <tr><th>Namn</th><th>Parti</th><th>Valkrets</th><th>Bänk</th><th>Typ</th><th>Röst</th></tr>
+        <tr><td>Anna</td><td>s</td><td>X</td><td>1</td><td>sakfrågan</td><td>Ja</td></tr>
+        <tr><td>Björn</td><td>m</td><td>X</td><td>2</td><td>sakfrågan</td><td>Avstar</td></tr>
+        </table></body></html>"""
+        result = self.parser._parse_html(html)
+        assert result is not None
+        assert result.avstar == 1
+        # m party voted Avstar → should appear in partier as "avstår"
+        assert result.partier.get("m") == "avstår"
