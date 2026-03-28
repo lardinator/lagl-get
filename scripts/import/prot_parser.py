@@ -40,6 +40,14 @@ class ProtParser:
     )
     _PATTERN_ACKLAM = re.compile(r"bif[öo]lls\b", re.IGNORECASE)
 
+    # --- Era 2: Snabbprotokoll (1993/94–2001/02) ---
+
+    _PATTERN_FOR = re.compile(
+        r"^\s*(\d+)\s+f[öo]r\s+(utskottet|res(?:ervationen)?\.?\s*\d*(?:\s*\([^)]+\))?|men\..*?)$",
+        re.IGNORECASE | re.MULTILINE,
+    )
+    _PATTERN_PARTI = re.compile(r"\(([^)]+)\)")
+
     @staticmethod
     def rm_to_year(rm: str) -> int:
         """Convert riksmöte string to start year.
@@ -85,3 +93,46 @@ class ProtParser:
             return VoteringResult(metod="acklamation")
 
         return None
+
+    def _parse_snabb(self, text: str) -> "VoteringResult | None":
+        """Era 1993/94–2001/02: Structured snabbprotokoll blocks."""
+        if not text:
+            return None
+
+        # Prefer the Huvudvotering block if present
+        huvudblock_match = re.search(
+            r"Huvudvotering[:\s]*(.*?)(?=\n\n|\Z)", text, re.IGNORECASE | re.DOTALL
+        )
+        search_text = huvudblock_match.group(1) if huvudblock_match else text
+
+        matches = self._PATTERN_FOR.findall(search_text)
+        if not matches:
+            return None
+
+        ja = 0
+        nej = 0
+        partier: dict[str, str] = {}
+
+        for count_str, label in matches:
+            count = int(count_str)
+            label_lower = label.lower()
+            if "utskottet" in label_lower:
+                ja += count
+            else:
+                # reservation or men. → nej side
+                nej += count
+                # Extract parties from parentheses
+                pm = self._PATTERN_PARTI.search(label)
+                if pm:
+                    for parti in pm.group(1).split(","):
+                        partier[parti.strip().lower()] = "nej"
+
+        if ja == 0 and nej == 0:
+            return None
+
+        return VoteringResult(
+            ja=ja,
+            nej=nej,
+            partier=partier,
+            metod="omröstning",
+        )

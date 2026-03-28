@@ -92,3 +92,73 @@ class TestParseOcrProse:
 
     def test_empty_string_returns_none(self):
         assert self.parser._parse_ocr_prose("") is None
+
+
+class TestParseSnabb:
+    def setup_method(self):
+        self.parser = ProtParser()
+
+    def test_simple_vote(self):
+        text = """
+        Huvudvotering:
+        268 för utskottet
+        20 för res. 1
+        1 avstod
+        60 frånvarande
+        """
+        result = self.parser._parse_snabb(text)
+        assert result is not None
+        assert result.ja == 268
+        assert result.nej == 20
+        assert result.metod == "omröstning"
+
+    def test_party_in_reservation(self):
+        text = """
+        166 för utskottet
+        124 för res. 2 (m, kd)
+        59 frånvarande
+        """
+        result = self.parser._parse_snabb(text)
+        assert result is not None
+        assert result.ja == 166
+        assert result.nej == 124
+        assert result.partier == {"m": "nej", "kd": "nej"}
+
+    def test_multiple_reservations(self):
+        text = """
+        Förberedande votering:
+        25 för res. 1 (nyd)
+        12 för men. i motsv. del (v)
+        251 avstod
+        61 frånvarande
+
+        Huvudvotering:
+        268 för utskottet
+        20 för res. 1 (nyd)
+        1 avstod
+        60 frånvarande
+        """
+        # Should parse the Huvudvotering block
+        result = self.parser._parse_snabb(text)
+        assert result is not None
+        assert result.ja == 268
+        assert result.nej == 20
+        assert "nyd" in result.partier
+
+    def test_utskottet_is_ja_side(self):
+        text = "100 för utskottet\n50 för res. 3 (s)\n49 frånvarande"
+        result = self.parser._parse_snabb(text)
+        assert result.ja == 100
+        assert result.nej == 50
+
+    def test_no_voting_block_returns_none(self):
+        text = "Riksdagen beslutade om statsbudgeten."
+        result = self.parser._parse_snabb(text)
+        assert result is None
+
+    def test_party_names_lowercased(self):
+        text = "200 för utskottet\n100 för res. 1 (M, KD, FP)"
+        result = self.parser._parse_snabb(text)
+        assert "m" in result.partier
+        assert "kd" in result.partier
+        assert "fp" in result.partier
