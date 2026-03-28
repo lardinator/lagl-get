@@ -311,6 +311,7 @@ def run_import(from_year: int, to_year: int, dry_run: bool = False) -> None:
     repo = git.Repo(repo_path)
 
     parser = SFSParser()
+    prot_parser = ProtParser()
     total_commits = 0
 
     logger.info(
@@ -346,15 +347,26 @@ def run_import(from_year: int, to_year: int, dry_run: bool = False) -> None:
                 )
                 markdown = parser.to_markdown(parsed)
 
+                # Resolve votering from protocol
+                bet_beteckning = parsed.get("forarbete_bet", "")
+                rm = str(year) if year <= 1974 else f"{year}/{str(year + 1)[-2:]}"
+                votering_str = "ej tillgänglig"
+                if bet_beteckning and not dry_run:
+                    prot_text = fetch_protokoll_section(bet_beteckning, rm)
+                    if prot_text:
+                        votering = prot_parser.parse_votering(prot_text, rm)
+                        votering_str = format_votering_for_commit(votering)
+
                 create_commit(
                     repo=repo,
                     file_path=file_path,
                     content=markdown,
                     sfs_number=parsed["sfs"],
                     description=parsed.get("titel", "Ny författning"),
-                    ikraftträdande=parsed.get(
-                        "ikraftträdande", f"{year}-01-01"
-                    ),
+                    ikraftträdande=parsed.get("ikraftträdande", f"{year}-01-01"),
+                    proposition=parsed.get("forarbete_prop", "okänd"),
+                    utskott=parsed.get("forarbete_bet", "okänd"),
+                    votering=votering_str,
                     departement=parsed.get("departement", "Riksdagen"),
                     dry_run=dry_run,
                 )
