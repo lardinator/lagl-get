@@ -1,4 +1,3 @@
-import pytest
 from prot_parser import VoteringResult, ProtParser
 
 
