@@ -24,6 +24,22 @@ class VoteringResult:
 class ProtParser:
     """Extract voting results from Riksdagen protocol texts."""
 
+    # --- Era 1: OCR prose (1971–1992) ---
+
+    _PATTERN_A = re.compile(
+        r"(?:Ja|J\s*a)[:\s]+(\d+)\s+(?:Nej|N\s*ej)[:\s]+(\d+)\s+(?:Avst[åa]r?)[:\s]+(\d+)",
+        re.IGNORECASE,
+    )
+    _PATTERN_A_DOTALL = re.compile(
+        r"(?:Ja|J\s*a)[:\s]+(\d+).*?(?:Nej|N\s*ej)[:\s]+(\d+).*?(?:Avst[åa]r?)[:\s]+(\d+)",
+        re.IGNORECASE | re.DOTALL,
+    )
+    _PATTERN_B = re.compile(
+        r"bif[öo]lls\s+med\s+(\d+)\s+r[öo]ster\s+mot\s+(\d+)",
+        re.IGNORECASE,
+    )
+    _PATTERN_ACKLAM = re.compile(r"bif[öo]lls\b", re.IGNORECASE)
+
     @staticmethod
     def rm_to_year(rm: str) -> int:
         """Convert riksmöte string to start year.
@@ -40,3 +56,30 @@ class ProtParser:
         if not match:
             return 0
         return int(match.group(1))
+
+    def _parse_ocr_prose(self, text: str) -> "VoteringResult | None":
+        """Era 1971–1992: OCR-scanned prose protocols."""
+        # Try Pattern A (explicit Ja/Nej/Avstår on one or nearby lines)
+        m = self._PATTERN_A.search(text) or self._PATTERN_A_DOTALL.search(text)
+        if m:
+            return VoteringResult(
+                ja=int(m.group(1)),
+                nej=int(m.group(2)),
+                avstar=int(m.group(3)),
+                metod="omröstning",
+            )
+
+        # Try Pattern B (prose: "bifölls med NNN röster mot NNN")
+        m = self._PATTERN_B.search(text)
+        if m:
+            return VoteringResult(
+                ja=int(m.group(1)),
+                nej=int(m.group(2)),
+                metod="omröstning",
+            )
+
+        # Acclamation: "bifölls" without numbers
+        if self._PATTERN_ACKLAM.search(text):
+            return VoteringResult(metod="acklamation")
+
+        return None

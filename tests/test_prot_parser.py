@@ -19,3 +19,55 @@ class TestRmToYear:
 
     def test_invalid_returns_0(self):
         assert ProtParser.rm_to_year("okänd") == 0
+
+
+class TestParseOcrProse:
+    def setup_method(self):
+        self.parser = ProtParser()
+
+    def test_pattern_a_explicit_counts(self):
+        text = """
+        Vid omröstning genom omröstningsapparat.
+        Ja: 234   Nej: 57   Avstår: 7
+        """
+        result = self.parser._parse_ocr_prose(text)
+        assert result is not None
+        assert result.ja == 234
+        assert result.nej == 57
+        assert result.avstar == 7
+        assert result.metod == "omröstning"
+
+    def test_pattern_b_prose_sentence(self):
+        text = "Utskottets hemställan bifölls med 151 röster mot 149 för reservationen."
+        result = self.parser._parse_ocr_prose(text)
+        assert result is not None
+        assert result.ja == 151
+        assert result.nej == 149
+        assert result.avstar is None
+        assert result.metod == "omröstning"
+
+    def test_acclamation_no_numbers(self):
+        text = "Utskottets hemställan bifölls."
+        result = self.parser._parse_ocr_prose(text)
+        assert result is not None
+        assert result.metod == "acklamation"
+        assert result.ja is None
+        assert result.nej is None
+
+    def test_ocr_noise_ja_with_space(self):
+        # OCR sometimes splits "Ja" as "J a"
+        text = "J a: 200  N ej: 30  Avstår: 5"
+        result = self.parser._parse_ocr_prose(text)
+        assert result is not None
+        assert result.ja == 200
+        assert result.nej == 30
+
+    def test_no_voting_returns_none(self):
+        text = "Riksdagen behandlade frågan om statsbudgeten."
+        result = self.parser._parse_ocr_prose(text)
+        assert result is None
+
+    def test_partier_empty_for_era1(self):
+        text = "Ja: 100  Nej: 50  Avstår: 0"
+        result = self.parser._parse_ocr_prose(text)
+        assert result.partier == {}
