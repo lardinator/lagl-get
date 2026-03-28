@@ -9,6 +9,8 @@ Supports three eras:
 import re
 from dataclasses import dataclass, field
 
+from bs4 import BeautifulSoup
+
 
 @dataclass
 class VoteringResult:
@@ -138,6 +140,69 @@ class ProtParser:
 
         if ja == 0 or nej == 0:
             return None
+
+        return VoteringResult(
+            ja=ja,
+            nej=nej,
+            avstar=avstar,
+            franvarande=franvarande,
+            partier=partier,
+            metod="omröstning",
+        )
+
+    # --- Era 3: HTML votering documents (2002/03+) ---
+
+    def _parse_html(self, html: str) -> "VoteringResult | None":
+        """Era 2002/03+: HTML table with one row per member."""
+        if not html:
+            return None
+
+        soup = BeautifulSoup(html, "html.parser")
+        table = soup.find("table")
+        if not table:
+            return None
+
+        rows = table.find_all("tr")
+        # Skip header row(s) — detect by presence of <th>
+        data_rows = [r for r in rows if not r.find("th")]
+        if not data_rows:
+            return None
+
+        ja = nej = avstar = franvarande = 0
+        # party -> {vote -> count}
+        party_votes: dict[str, dict[str, int]] = {}
+
+        for row in data_rows:
+            cells = row.find_all("td")
+            if len(cells) < 6:
+                continue
+            parti = cells[1].get_text(strip=True).lower()
+            rost = cells[5].get_text(strip=True).lower()
+
+            if rost == "ja":
+                ja += 1
+            elif rost == "nej":
+                nej += 1
+            elif rost in ("avstår", "avstar"):
+                avstar += 1
+            elif rost in ("frånvarande", "franvarande"):
+                franvarande += 1
+
+            if parti:
+                party_votes.setdefault(parti, {"ja": 0, "nej": 0, "avstår": 0, "frånvarande": 0})
+                vote_key = rost if rost in party_votes[parti] else None
+                if vote_key:
+                    party_votes[parti][vote_key] += 1
+
+        if ja == 0 and nej == 0 and avstar == 0:
+            return None
+
+        # Determine majority vote per party (exclude frånvarande)
+        partier: dict[str, str] = {}
+        for parti, counts in party_votes.items():
+            active = {v: c for v, c in counts.items() if v != "frånvarande" and c > 0}
+            if active:
+                partier[parti] = max(active, key=active.__getitem__)
 
         return VoteringResult(
             ja=ja,

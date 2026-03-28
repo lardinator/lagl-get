@@ -190,3 +190,51 @@ class TestParseSnabb:
 
     def test_none_input_returns_none(self):
         assert self.parser._parse_snabb(None) is None
+
+
+class TestParseHtml:
+    def setup_method(self):
+        self.parser = ProtParser()
+
+    HTML_FIXTURE = """
+    <html><body>
+    <table>
+    <tr><th>Namn</th><th>Parti</th><th>Valkrets</th><th>Bänk</th><th>Typ</th><th>Röst</th></tr>
+    <tr><td>Anna Andersson</td><td>s</td><td>Stockholm</td><td class="vcenter">1</td><td>sakfrågan</td><td class="vcenter">Ja</td></tr>
+    <tr><td>Björn Berg</td><td>s</td><td>Göteborg</td><td class="vcenter">2</td><td>sakfrågan</td><td class="vcenter">Ja</td></tr>
+    <tr><td>Carl Carlsson</td><td>m</td><td>Malmö</td><td class="vcenter">3</td><td>sakfrågan</td><td class="vcenter">Nej</td></tr>
+    <tr><td>Diana Dahl</td><td>m</td><td>Uppsala</td><td class="vcenter">4</td><td>sakfrågan</td><td class="vcenter">Nej</td></tr>
+    <tr><td>Erik Ek</td><td>v</td><td>Lund</td><td class="vcenter">5</td><td>sakfrågan</td><td class="vcenter">Ja</td></tr>
+    <tr><td>Fatima Falk</td><td>kd</td><td>Linköping</td><td class="vcenter">6</td><td>sakfrågan</td><td class="vcenter">Frånvarande</td></tr>
+    </table>
+    </body></html>
+    """
+
+    def test_aggregate_counts(self):
+        result = self.parser._parse_html(self.HTML_FIXTURE)
+        assert result is not None
+        assert result.ja == 3        # Anna, Björn, Erik
+        assert result.nej == 2       # Carl, Diana
+        assert result.avstar == 0
+        assert result.franvarande == 1  # Fatima
+        assert result.metod == "omröstning"
+
+    def test_party_majority_vote(self):
+        result = self.parser._parse_html(self.HTML_FIXTURE)
+        # s: 2 Ja → "ja"
+        assert result.partier.get("s") == "ja"
+        # m: 2 Nej → "nej"
+        assert result.partier.get("m") == "nej"
+        # v: 1 Ja → "ja"
+        assert result.partier.get("v") == "ja"
+        # kd: 1 Frånvarande → not in partier (or "frånvarande")
+        assert "kd" not in result.partier or result.partier["kd"] == "frånvarande"
+
+    def test_empty_table_returns_none(self):
+        html = "<html><body><table></table></body></html>"
+        result = self.parser._parse_html(html)
+        assert result is None
+
+    def test_no_table_returns_none(self):
+        result = self.parser._parse_html("<html><body>Ingen votering</body></html>")
+        assert result is None
