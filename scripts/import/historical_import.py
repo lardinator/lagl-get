@@ -241,7 +241,7 @@ def format_votering_for_commit(votering: "VoteringResult | None") -> str:
     return result
 
 
-def fetch_protokoll_section(bet_beteckning: str, rm: str) -> str | None:
+def fetch_protokoll_section(bet_beteckning: str, rm: str) -> tuple[str, str] | None:
     """Fetch protocol text for the riksdag session that handled a betänkande.
 
     For rm >= 2002/03: fetches from doktyp=votering using bet_beteckning as dok_id prefix.
@@ -252,7 +252,7 @@ def fetch_protokoll_section(bet_beteckning: str, rm: str) -> str | None:
         rm: riksmöte string e.g. "1996/97"
 
     Returns:
-        Text/HTML content of the relevant protocol section, or None.
+        Tuple of (text/HTML content, dok_id), or None if not found.
     """
     year = int(rm.split("/")[0]) if "/" in rm else int(rm) if rm.isdigit() else 0
 
@@ -274,7 +274,8 @@ def fetch_protokoll_section(bet_beteckning: str, rm: str) -> str | None:
         dok_id = docs[0].get("dok_id", "")
         resp = api_get(f"/dokument/{dok_id}")
         if resp:
-            return resp.get("dokument", {}).get("html", "")
+            html = resp.get("dokument", {}).get("html", "")
+            return (html, dok_id) if html else None
         return None
 
     else:
@@ -300,7 +301,7 @@ def fetch_protokoll_section(bet_beteckning: str, rm: str) -> str | None:
             # Check if this protocol mentions the betänkande
             bet_short = bet_beteckning.split(":")[-1] if ":" in bet_beteckning else bet_beteckning
             if bet_short.lower() in text.lower():
-                return text
+                return (text, dok_id)
 
         return None
 
@@ -351,9 +352,11 @@ def run_import(from_year: int, to_year: int, dry_run: bool = False) -> None:
                 bet_beteckning = parsed.get("forarbete_bet", "")
                 rm = str(year) if year <= 1974 else f"{year}/{str(year + 1)[-2:]}"
                 votering_str = "ej tillgänglig"
+                riksdagen_dok = "okänd"
                 if bet_beteckning and not dry_run:
-                    prot_text = fetch_protokoll_section(bet_beteckning, rm)
-                    if prot_text:
+                    prot_result = fetch_protokoll_section(bet_beteckning, rm)
+                    if prot_result:
+                        prot_text, riksdagen_dok = prot_result
                         votering = prot_parser.parse_votering(prot_text, rm)
                         votering_str = format_votering_for_commit(votering)
 
@@ -367,6 +370,7 @@ def run_import(from_year: int, to_year: int, dry_run: bool = False) -> None:
                     proposition=parsed.get("forarbete_prop", "okänd"),
                     utskott=parsed.get("forarbete_bet", "okänd"),
                     votering=votering_str,
+                    riksdagen_dok=riksdagen_dok,
                     departement=parsed.get("departement", "Riksdagen"),
                     dry_run=dry_run,
                 )
