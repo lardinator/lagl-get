@@ -69,6 +69,27 @@ class ProtParser:
             return 0
         return int(match.group(1))
 
+    def parse_votering(self, text: str, rm: str) -> "VoteringResult | None":
+        """Dispatch to era-specific parser based on riksmöte year.
+
+        Args:
+            text: Already-fetched protocol text or HTML.
+            rm:   Riksmöte string e.g. "1980/81", "2002/03", "1971".
+
+        Returns:
+            VoteringResult or None if no voting found / era not supported.
+        """
+        year = self.rm_to_year(rm)
+        if year == 0:
+            return None
+        if year < 1971:
+            return None
+        if year <= 1992:
+            return self._parse_ocr_prose(text)
+        if year <= 2001:
+            return self._parse_snabb(text)
+        return self._parse_html(text)
+
     def _parse_ocr_prose(self, text: str) -> "VoteringResult | None":
         """Era 1971–1992: OCR-scanned prose protocols."""
         if not text:

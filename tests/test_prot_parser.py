@@ -251,3 +251,36 @@ class TestParseHtml:
         assert result.avstar == 1
         # m party voted Avstar → should appear in partier as "avstår"
         assert result.partier.get("m") == "avstår"
+
+
+class TestParseVoteringDispatch:
+    def setup_method(self):
+        self.parser = ProtParser()
+
+    def test_routes_era1_by_rm(self):
+        text = "Ja: 100  Nej: 50  Avstår: 0"
+        result = self.parser.parse_votering(text, "1980/81")
+        assert result is not None
+        assert result.ja == 100
+
+    def test_routes_era2_by_rm(self):
+        text = "100 för utskottet\n50 för res. 1 (m)"
+        result = self.parser.parse_votering(text, "1996/97")
+        assert result is not None
+        assert result.ja == 100
+
+    def test_routes_era3_by_rm(self):
+        html = """<table>
+        <tr><td>Anna</td><td>s</td><td>Stockholm</td><td>1</td><td>sakfrågan</td><td>Ja</td></tr>
+        </table>"""
+        result = self.parser.parse_votering(html, "2010/11")
+        assert result is not None
+        assert result.ja == 1
+
+    def test_pre_1971_returns_none(self):
+        result = self.parser.parse_votering("Någon text", "1965")
+        assert result is None
+
+    def test_unknown_rm_returns_none(self):
+        result = self.parser.parse_votering("Text", "okänd")
+        assert result is None
