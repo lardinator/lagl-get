@@ -284,3 +284,37 @@ class TestParseVoteringDispatch:
     def test_unknown_rm_returns_none(self):
         result = self.parser.parse_votering("Text", "okänd")
         assert result is None
+
+
+from historical_import import format_votering_for_commit
+
+
+class TestFormatVoteringForCommit:
+    def test_full_result_with_parties(self):
+        v = VoteringResult(
+            ja=268, nej=20, avstar=1, franvarande=60,
+            partier={"s": "ja", "mp": "ja", "m": "nej"},
+            metod="omröstning", källa="GQ19KU2"
+        )
+        s = format_votering_for_commit(v)
+        assert "268 ja" in s
+        assert "20 nej" in s
+        assert "1 avstår" in s
+
+    def test_acclamation(self):
+        v = VoteringResult(
+            metod="acklamation", källa="prot 1980:50 §3"
+        )
+        assert format_votering_for_commit(v) == "acklamation"
+
+    def test_none_returns_ej_tillganglig(self):
+        assert format_votering_for_commit(None) == "ej tillgänglig"
+
+    def test_parties_sorted_in_output(self):
+        v = VoteringResult(
+            ja=100, nej=50, avstar=0, franvarande=10,
+            partier={"m": "nej", "s": "ja", "v": "ja"},
+            metod="omröstning"
+        )
+        s = format_votering_for_commit(v)
+        assert "(s, v ja; m nej)" in s

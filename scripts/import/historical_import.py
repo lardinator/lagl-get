@@ -21,6 +21,7 @@ import git
 import requests
 import yaml
 
+from prot_parser import ProtParser, VoteringResult
 from sfs_parser import SFSParser
 
 logging.basicConfig(
@@ -170,6 +171,138 @@ def create_annual_tags(repo: git.Repo, from_year: int, to_year: int) -> None:
                 logger.info("Created tag: %s", tag_name)
         except git.GitCommandError:
             logger.warning("Could not create tag %s", tag_name)
+
+
+def api_get(endpoint: str, params: dict | None = None) -> dict | None:
+    """Fetch from Riksdagen API (data.riksdagen.se).
+
+    Args:
+        endpoint: API endpoint path, e.g. "/dokumentlista/" or "/dokument/{dok_id}"
+        params: Query parameters dict
+
+    Returns:
+        Parsed JSON response as dict, or None on error.
+    """
+    base = "https://data.riksdagen.se"
+    url = f"{base}{endpoint}"
+    headers = {"User-Agent": USER_AGENT}
+
+    for attempt in range(3):
+        try:
+            resp = requests.get(url, headers=headers, params=params, timeout=30)
+            if resp.status_code == 404:
+                return None
+            resp.raise_for_status()
+            return resp.json()
+        except requests.RequestException as e:
+            wait = 2 ** attempt
+            logger.warning("API request failed (%s), retrying in %ds...", e, wait)
+            time.sleep(wait)
+
+    logger.error("Failed to fetch %s after 3 attempts", url)
+    return None
+
+
+def format_votering_for_commit(votering: "VoteringResult | None") -> str:
+    """Format a VoteringResult into the commit message Votering: line.
+
+    Examples:
+        "268 ja / 20 nej / 1 avstår (s, v ja; m nej)"
+        "acklamation"
+        "ej tillgänglig"
+    """
+    if votering is None:
+        return "ej tillgänglig"
+
+    if votering.metod == "acklamation":
+        return "acklamation"
+
+    parts = []
+    if votering.ja is not None:
+        parts.append(f"{votering.ja} ja")
+    if votering.nej is not None:
+        parts.append(f"{votering.nej} nej")
+    if votering.avstar is not None:
+        parts.append(f"{votering.avstar} avstår")
+
+    result = " / ".join(parts) if parts else "ej tillgänglig"
+
+    if votering.partier:
+        ja_parties = sorted(p for p, v in votering.partier.items() if v == "ja")
+        nej_parties = sorted(p for p, v in votering.partier.items() if v == "nej")
+        party_parts = []
+        if ja_parties:
+            party_parts.append(f"{', '.join(ja_parties)} ja")
+        if nej_parties:
+            party_parts.append(f"{', '.join(nej_parties)} nej")
+        if party_parts:
+            result += f" ({'; '.join(party_parts)})"
+
+    return result
+
+
+def fetch_protokoll_section(bet_beteckning: str, rm: str) -> str | None:
+    """Fetch protocol text for the riksdag session that handled a betänkande.
+
+    For rm >= 2002/03: fetches from doktyp=votering using bet_beteckning as dok_id prefix.
+    For older rm: fetches prot document text and searches for the betänkande reference.
+
+    Args:
+        bet_beteckning: e.g. "2016/17:CU11" or "UU15"
+        rm: riksmöte string e.g. "1996/97"
+
+    Returns:
+        Text/HTML content of the relevant protocol section, or None.
+    """
+    year = int(rm.split("/")[0]) if "/" in rm else int(rm) if rm.isdigit() else 0
+
+    if year >= 2002:
+        # Use dedicated votering document type
+        data = api_get(
+            "/dokumentlista/",
+            params={"doktyp": "votering", "rm": rm, "bet": bet_beteckning},
+        )
+        if not data:
+            return None
+        docs = data.get("dokumentlista", {}).get("dokument", [])
+        if isinstance(docs, dict):
+            docs = [docs]
+        if not docs:
+            return None
+        # Fetch first matching votering document
+        time.sleep(REQUEST_DELAY)
+        dok_id = docs[0].get("dok_id", "")
+        resp = api_get(f"/dokument/{dok_id}")
+        if resp:
+            return resp.get("dokument", {}).get("html", "")
+        return None
+
+    else:
+        # Fetch prot listing for this rm, then search for betänkande mention
+        data = api_get(
+            "/dokumentlista/",
+            params={"doktyp": "prot", "rm": rm, "sort": "datum", "sortorder": "asc"},
+        )
+        if not data:
+            return None
+        docs = data.get("dokumentlista", {}).get("dokument", [])
+        if isinstance(docs, dict):
+            docs = [docs]
+
+        # Search through protocols for one mentioning this betänkande
+        for doc in docs[:20]:  # limit to first 20 protocols in session
+            time.sleep(REQUEST_DELAY)
+            dok_id = doc.get("dok_id", "")
+            resp = api_get(f"/dokument/{dok_id}")
+            if not resp:
+                continue
+            text = resp.get("dokument", {}).get("text", "") or ""
+            # Check if this protocol mentions the betänkande
+            bet_short = bet_beteckning.split(":")[-1] if ":" in bet_beteckning else bet_beteckning
+            if bet_short.lower() in text.lower():
+                return text
+
+        return None
 
 
 def run_import(from_year: int, to_year: int, dry_run: bool = False) -> None:
