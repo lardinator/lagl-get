@@ -27,11 +27,11 @@ class ProtParser:
     # --- Era 1: OCR prose (1971–1992) ---
 
     _PATTERN_A = re.compile(
-        r"(?:Ja|J\s*a)[:\s]+(\d+)\s+(?:Nej|N\s*ej)[:\s]+(\d+)\s+(?:Avst[åa]r?)[:\s]+(\d+)",
+        r"(?:Ja|J[^\S\n]*a)[:\s]+(\d+)[^\S\n]+(?:Nej|N[^\S\n]*ej)[:\s]+(\d+)[^\S\n]+(?:Avst(?:[åa]r?)?)[:\s]+(\d+)",
         re.IGNORECASE,
     )
     _PATTERN_A_DOTALL = re.compile(
-        r"(?:Ja|J\s*a)[:\s]+(\d+).*?(?:Nej|N\s*ej)[:\s]+(\d+).*?(?:Avst[åa]r?)[:\s]+(\d+)",
+        r"(?:Ja|J\s*a)[:\s]+(\d+).*?(?:Nej|N\s*ej)[:\s]+(\d+).*?(?:Avst(?:[åa]r?)?)[:\s]+(\d+)",
         re.IGNORECASE | re.DOTALL,
     )
     _PATTERN_B = re.compile(
@@ -59,6 +59,8 @@ class ProtParser:
 
     def _parse_ocr_prose(self, text: str) -> "VoteringResult | None":
         """Era 1971–1992: OCR-scanned prose protocols."""
+        if not text:
+            return None
         # Try Pattern A (explicit Ja/Nej/Avstår on one or nearby lines)
         m = self._PATTERN_A.search(text) or self._PATTERN_A_DOTALL.search(text)
         if m:
@@ -78,8 +80,8 @@ class ProtParser:
                 metod="omröstning",
             )
 
-        # Acclamation: "bifölls" without numbers
-        if self._PATTERN_ACKLAM.search(text):
+        # Acclamation: "bifölls" without any numbers nearby
+        if self._PATTERN_ACKLAM.search(text) and not re.search(r'\d', text):
             return VoteringResult(metod="acklamation")
 
         return None

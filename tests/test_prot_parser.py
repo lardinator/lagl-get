@@ -71,3 +71,24 @@ class TestParseOcrProse:
         text = "Ja: 100  Nej: 50  Avstår: 0"
         result = self.parser._parse_ocr_prose(text)
         assert result.partier == {}
+
+    def test_pattern_a_dotall_noise_between_tokens(self):
+        # Noise between vote counts forces DOTALL path
+        text = "Ja: 100\n[oläsligt text]\nNej: 50\n*\nAvstar: 5"
+        result = self.parser._parse_ocr_prose(text)
+        assert result is not None
+        assert result.ja == 100
+        assert result.nej == 50
+
+    def test_acclamation_rejected_when_digits_present(self):
+        # Corrupt text: "bifölls" with numbers but no "med" — should return None, not acklamation
+        text = "bifölls 151 röster mot 149"
+        result = self.parser._parse_ocr_prose(text)
+        # Pattern B fails (no "med"), acklamation must NOT fire because digits present
+        assert result is None
+
+    def test_none_input_returns_none(self):
+        assert self.parser._parse_ocr_prose(None) is None
+
+    def test_empty_string_returns_none(self):
+        assert self.parser._parse_ocr_prose("") is None
